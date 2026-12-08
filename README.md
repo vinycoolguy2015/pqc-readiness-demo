@@ -5,8 +5,8 @@ Blog: https://aws.amazon.com/blogs/security/automating-post-quantum-cryptography
 Scanner rules (conformance pack, names start with `pqc-`): `elb-pqc-compliance`, `elb-legacy-tls`,
 `apigateway-pqc-compliance`, `apigateway-legacy-tls`.
 
-> Status: scripts are syntax-checked only, **not yet run against a real account**. The API Gateway parts
-> (security-policy values, `endpoint-access-mode`, ALB private integration) are the most likely to need a tweak.
+> Status: run end to end in us-east-1 (setup, baseline, `fix.sh tier2`; connectivity and TLS probes confirmed before and after).
+> API Gateway checks need a network that does not intercept TLS (see CloudShell section). The final post-fix Config re-check is the "After" column below (expected, re-run `verify.sh` to confirm).
 
 ## Prerequisites
 - AWS CLI v2, recent enough for `SecurityPolicy_*_PQ_*` API Gateway values and `put-integration --integration-target`.
@@ -40,18 +40,21 @@ cd installation && chmod +x deploy-per-regions.sh && ./deploy-per-regions.sh $AW
 | VPC link V2 | `pqc-demo` | API Gateway -> internal ALB |
 | Target groups | one per load balancer (`pqc-demo-<lb>`) | HTTP:80 (ALBs) / TCP:80 (NLBs, client-IP preservation off) |
 
-**Endpoints under test** (expected scanner result in the last two columns)
-| Endpoint | Policy | Tier | pqc rule | legacy-tls rule | Backend |
-|---|---|---|---|---|---|
-| ALB `alb-legacy` | ELBSecurityPolicy-2016-08 | 3 (worst) | NON_COMPLIANT | NON_COMPLIANT | httpd |
-| ALB `alb-tls13-nopq` | ELBSecurityPolicy-TLS13-1-2-2021-06 | 3 | NON_COMPLIANT | COMPLIANT | httpd |
-| ALB `alb-tier2` | ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 | 2 | COMPLIANT | COMPLIANT | httpd |
-| ALB `alb-tier1` | ELBSecurityPolicy-TLS13-1-3-PQ-2025-09 | 1 | COMPLIANT | COMPLIANT | httpd |
-| NLB `nlb-nopq` | ELBSecurityPolicy-TLS13-1-2-2021-06 | 3 | NON_COMPLIANT | COMPLIANT | httpd |
-| NLB `nlb-tier2` | ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 | 2 | COMPLIANT | COMPLIANT | httpd |
-| API domain `legacy-<acct>.pqc-demo.example.com` | TLS_1_0 | 3 | NON_COMPLIANT | NON_COMPLIANT | internal ALB (VPC link) |
-| API domain `tls12-<acct>...` | TLS_1_2 | 3 | NON_COMPLIANT | COMPLIANT | Lambda |
-| API domain `tier2-<acct>...` | SecurityPolicy_TLS13_1_2_PQ_2025_09 | 2 | COMPLIANT | COMPLIANT | internal ALB (VPC link) |
+**Endpoints under test**: scanner result before the fix, and the policy / result after `./fix.sh tier2` (Tier 1 and the Tier 2 rows are already PQ, so `tier2` leaves them alone)
+| Endpoint | Policy (before) | Tier | pqc rule | legacy-tls rule | Policy after `fix.sh tier2` | After (both rules) | Backend |
+|---|---|---|---|---|---|---|---|
+| ALB `alb-legacy` | ELBSecurityPolicy-2016-08 | 3 (worst) | NON_COMPLIANT | NON_COMPLIANT | ...TLS13-1-2-Res-PQ-2025-09 | COMPLIANT | httpd |
+| ALB `alb-tls13-nopq` | ELBSecurityPolicy-TLS13-1-2-2021-06 | 3 | NON_COMPLIANT | COMPLIANT | ...TLS13-1-2-Res-PQ-2025-09 | COMPLIANT | httpd |
+| ALB `alb-tier2` | ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 | 2 | COMPLIANT | COMPLIANT | unchanged | COMPLIANT | httpd |
+| ALB `alb-tier1` | ELBSecurityPolicy-TLS13-1-3-PQ-2025-09 | 1 | COMPLIANT | COMPLIANT | unchanged | COMPLIANT | httpd |
+| NLB `nlb-nopq` | ELBSecurityPolicy-TLS13-1-2-2021-06 | 3 | NON_COMPLIANT | COMPLIANT | ...TLS13-1-2-Res-PQ-2025-09 | COMPLIANT | httpd |
+| NLB `nlb-tier2` | ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 | 2 | COMPLIANT | COMPLIANT | unchanged | COMPLIANT | httpd |
+| API domain `legacy-<acct>.pqc-demo.example.com` | TLS_1_0 | 3 | NON_COMPLIANT | NON_COMPLIANT | SecurityPolicy_TLS13_1_2_PQ_2025_09 | COMPLIANT | internal ALB (VPC link) |
+| API domain `tls12-<acct>...` | TLS_1_2 | 3 | NON_COMPLIANT | **NON_COMPLIANT** (see note) | SecurityPolicy_TLS13_1_2_PQ_2025_09 | COMPLIANT | Lambda |
+| API domain `tier2-<acct>...` | SecurityPolicy_TLS13_1_2_PQ_2025_09 | 2 | COMPLIANT | COMPLIANT | unchanged | COMPLIANT | internal ALB (VPC link) |
+
+Note on `tls12` legacy-tls: the domain is `TLS_1_2`, but the scanner evaluates the REST API and first reads the API's own default-endpoint
+policy (`TLS_1_0` when unset); two Tier 3 policies tie, so it reports `TLS_1_0`. See "How the scanner evaluates API Gateway" below.
 
 Each API domain has its own regional REST API (`pqc-demo-<label>`, `GET /`, stage `v1`, base path mapping on the domain).
 Also created: **internal ALB** `pqc-demo-int-alb` (HTTP:80, no TLS policy) as the private backend for API Gateway.
