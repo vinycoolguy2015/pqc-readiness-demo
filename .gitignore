@@ -1,0 +1,16 @@
+# Runtime state: contains your AWS account id, ARNs and resource ids
+.pqc-demo.state
+
+# Generated test output and CloudShell upload bundle (the zip contains the state file)
+results-*.txt
+*.zip
+
+# Cloned scanner repo (separate project, has its own .git; README step 0 clones it)
+sample-PQC-Readiness-using-AWS-Config/
+
+# Local tooling / secrets / OS noise
+.claude/
+.env
+*.pem
+*.key
+.DS_Store
